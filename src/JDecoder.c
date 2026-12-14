@@ -1,37 +1,37 @@
 /*
- *     ____             _________                __                _     
+ *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
- *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__  
- * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/  
- *                                                       /____/          
+ *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__
+ * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
+ *                                                       /____/
  *
+ *                 Barracuda Application Server
  ****************************************************************************
- *            PROGRAM MODULE
+ *   PROGRAM MODULE
  *
- *   $Id: JDecoder.c 4914 2021-12-01 18:24:30Z wini $
+ *   $Id: JDecoder.c 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic LLC, 2014
+ *   COPYRIGHT:  Real Time Logic LLC, 2014 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
-
-*/
+ */
 
 #include "JDecoder.h"
 #include <string.h>
@@ -55,7 +55,7 @@ JDecoder_buildValCB(JParserIntf* super, JParserVal* v, int reclevel)
    JDecoderV* dv; /* child */
    JDecoder* o = (JDecoder*)super;
    JDecoderStackNode* sn;
-   int len;
+   size_t len;
    if(o->status)
 	   return o->status;
    if(o->pIntf)
@@ -91,11 +91,12 @@ JDecoder_buildValCB(JParserIntf* super, JParserVal* v, int reclevel)
          return JDecoder_setStatus(o, JDecoderS_Underflow);
    }
    dv = JDecoderV_ix2Val(o, dvp->u.child.firstIx); /* first child */
-   if(*v->memberName) /* if member in object */
+   if(v->memberNameSet) /* if member in object */
    {
       baAssert(sn->isObj);
       dvp=0;
-      while( strcmp(v->memberName, dv->name) )
+      while(strlen(dv->name) != v->memberNameLen ||
+            memcmp(v->memberName,dv->name,v->memberNameLen))
       {
          if( ! dv->nextIx )
             return JDecoder_setStatus(o, JDecoderS_NameNotFound);
@@ -135,10 +136,6 @@ JDecoder_buildValCB(JParserIntf* super, JParserVal* v, int reclevel)
          *dv->u.b = v->v.b;
          break;
 
-#ifdef NO_DOUBLE
-      case JParserT_Double:
-         return JDecoder_setStatus(o, JDecoderS_FormatErr);
-#else
       case JParserT_Double:
          if(dv->t == JParserT_Double)
             *dv->u.f = (double)v->v.f;
@@ -146,16 +143,13 @@ JDecoder_buildValCB(JParserIntf* super, JParserVal* v, int reclevel)
             return JDecoder_setStatus(o, JDecoderS_FormatErr);
          break;
 
-#endif
       case JParserT_Int:
          if(dv->t == JParserT_Int)
             *dv->u.d = v->v.d;
          else if(dv->t == JParserT_Long)
             *dv->u.l = v->v.d;
-#ifndef NO_DOUBLE
          else if(dv->t == JParserT_Double)
             *dv->u.f = v->v.d;
-#endif
          else
             return JDecoder_setStatus(o, JDecoderS_FormatErr);
          break;
@@ -173,10 +167,11 @@ JDecoder_buildValCB(JParserIntf* super, JParserVal* v, int reclevel)
          break;
 
       case JParserT_String: /* Fall through */
-         len = strlen(v->v.s);
-         if( (len + 1) >= dv->sSize)
+         len = v->stringLen;
+         if( (len + 1) >= (size_t)dv->sSize)
             return JDecoder_setStatus(o, JDecoderS_StringOverflow);
-         strcpy(dv->u.s, v->v.s);
+         memcpy(dv->u.s,v->v.s,len);
+         dv->u.s[len]=0;
          break;
 
       default:
@@ -184,7 +179,7 @@ JDecoder_buildValCB(JParserIntf* super, JParserVal* v, int reclevel)
    }
 
    /* unlink 'dv' */
-   if(*v->memberName)
+   if(v->memberNameSet)
    {
       if(dvp)
          dvp->nextIx = dv->nextIx;

@@ -70,9 +70,8 @@ write2file(const char* fn, void* data, int len)
    FILE* fp = fopen(fn,"wb");
    if(!fp)
       return -1;
-   fwrite(data, 1, len, fp);
-   fclose(fp);
-   return 0;
+   size_t written = fwrite(data, 1, len, fp);
+   return fclose(fp) == 0 && written == (size_t)len ? 0 : -1;
 }
 
 
@@ -102,6 +101,7 @@ static int
 buildValCB(JParserIntf* super, JParserVal* v, int recLevel)
 {
    int i;
+   (void)super;
    for(i=0 ; i < recLevel ; i++) putchar('\t');
    if(*v->memberName) /* if parent is an object */
       printf("Name: %s, ", v->memberName);
@@ -210,9 +210,9 @@ int main()
             JE_MEMBER(&t1Out, buf),
             JE_MEMBER(&t1Out, dVar)))
       return 1;
-   enc.commit();
-   write2file("t1.json", buf, out.cursor);
-   out.erase();
+   // Save the buffered bytes before commit resets the cursor.
+   if(write2file("t1.json", buf, out.cursor) || enc.commit())
+      return 1;
 
    if(dec.get("{dlsf}",
          JD_MNUM(&t1In, s32Var),
@@ -231,9 +231,8 @@ int main()
             JE_MEMBER(&t2Out[1], s8),
             JE_MEMBER(&t2Out[1], buf)))
       return 1;
-   enc.commit();
-   write2file("t2.json", buf, out.cursor);
-   out.erase();
+   if(write2file("t2.json", buf, out.cursor) || enc.commit())
+      return 1;
 
    if(dec.get("[{ds}{ds}]",
             JD_MNUM(&t2In[0], s8),
@@ -254,9 +253,8 @@ int main()
             JE_MEMBER(t3_m2, s8),
             JE_MEMBER(t3_m2, buf)))
       return 1;
-   enc.commit();
-   write2file("t3.json", buf, out.cursor);
-   out.erase();
+   if(write2file("t3.json", buf, out.cursor) || enc.commit())
+      return 1;
 
    t3_m1 = &t3In.member1;
    t3_m2 = &t3In.member2;
@@ -289,9 +287,8 @@ int main()
             JE_MEMBER(t4_x2_m2, s8),
             JE_MEMBER(t4_x2_m2, buf)))
       return 1;
-   enc.commit();
-   write2file("t4.json", buf, out.cursor);
-   out.erase();
+   if(write2file("t4.json", buf, out.cursor) || enc.commit())
+      return 1;
 
    t4_x1_m1 = &t4In.x1.member1;
    t4_x1_m2 = &t4In.x1.member2;
@@ -338,7 +335,8 @@ int main()
    enc.endArray();
    if(enc.endObject())
       return 1;
-   write2file("array.json", buf, out.cursor);
+   if(write2file("array.json", buf, out.cursor) || enc.commit())
+      return 1;
 
 
    if(dec.get("{[X]}",

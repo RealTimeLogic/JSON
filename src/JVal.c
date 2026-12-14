@@ -6,32 +6,31 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Application Server
+ *                 Barracuda Application Server
  ****************************************************************************
- *            PROGRAM MODULE
+ *   PROGRAM MODULE
  *
- *   $Id: JVal.c 5729 2026-02-23 18:58:06Z wini $
+ *   $Id: JVal.c 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2006 - 2026
+ *   COPYRIGHT:  Real Time Logic LLC, 2006 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
  */
 
 #ifndef BA_LIB
@@ -54,35 +53,52 @@ static JVal* JVal_extract(
    JVal* o,JErr* err,const char** fmt, va_list* argList);
 
 
+static char*
+JVal_dup(AllocatorIntf* alloc, const char* src, size_t len)
+{
+   size_t size=len+1;
+   char* dst;
+   if(size <= len)
+      return 0;
+   dst=(char*)AllocatorIntf_malloc(alloc,&size);
+   if(dst)
+   {
+      memcpy(dst,src,len);
+      dst[len]=0;
+   }
+   return dst;
+}
+
+
 
 static int
 JVal_init(JVal* o, JVal* parent, JParserVal* pv, AllocatorIntf* dAlloc)
 {
    memset(o, 0, sizeof(JVal));
-   if(*pv->memberName)
+   if(pv->memberNameSet)
    {
-      o->memberName = baStrdup2(dAlloc, pv->memberName);
+      o->memberName = JVal_dup(
+         dAlloc,pv->memberName,pv->memberNameLen);
       if( ! o->memberName )
          return -1;
+      o->memberNameLen=pv->memberNameLen;
    }
    switch(pv->t)
    {
       case JParserT_String:
          o->type = JVType_String;
-         o->v.s = (U8*)baStrdup2(dAlloc, (char*)pv->v.s);
+         o->v.s = (U8*)JVal_dup(
+            dAlloc,(char*)pv->v.s,pv->stringLen);
          if( ! o->v.s )
          {
             if(o->memberName)
                AllocatorIntf_free(dAlloc, o->memberName);
             return -1;
          }
+         o->stringLen=pv->stringLen;
          break;
       case JParserT_Double:
-#ifdef NO_DOUBLE
-         baAssert(0);
-#else
          o->v.f=pv->v.f;
-#endif
          o->type = JVType_Double;
          break;
       case JParserT_Int:
@@ -155,12 +171,10 @@ JVal_extractValue(JVal* o,
          u.l = va_arg(*argList, S64*);
          *u.l = JVal_getLong(o, err);
          return 0;
-#ifndef NO_DOUBLE
       case 'f':
          u.f = va_arg(*argList, double*);
          *u.f = JVal_getDouble(o, err);
          return 0;
-#endif
       case 's':
          u.s = va_arg(*argList, const char**);
          *u.s = JVal_getString(o, err);
@@ -232,11 +246,9 @@ JVal_extractArray(JVal* o,
          case 'l':
             ((S64*)array)[i] = JVal_getLong(o, err);
             break;
-#ifndef NO_DOUBLE
          case 'f':
             ((double*)array)[i] = JVal_getDouble(o, err);
             break;
-#endif
          case 's':
             ((const char**)array)[i] = JVal_getString(o, err);
             break;
@@ -263,8 +275,11 @@ JVal_extractObject(JVal* o,JErr* err,const char** fmt,va_list* argList)
    {
       const char* n;
       const char* name = va_arg(*argList, const char*);
+      size_t nameLen=strlen(name);
       JVal* iter = o;
-      while(iter && (n = JVal_getName(iter))!=0 && strcmp(name,n) )
+      while(iter && (n = JVal_getName(iter))!=0 &&
+            (JVal_getNameLen(iter) != nameLen ||
+             memcmp(name,n,nameLen)))
          iter = JVal_getNextElem(iter);
       if(!iter)
       {
@@ -347,10 +362,8 @@ JVal_getInt(JVal* o, JErr* e)
    {
       if(o->type == JVType_Int)
          return o->v.d;
-#ifndef NO_DOUBLE
       if(o->type == JVType_Double)
          return (S32)o->v.f;
-#endif
       if(o->type == JVType_Long)
          return (S32)o->v.l;
       else if(o->type == JVType_Boolean)
@@ -372,10 +385,8 @@ JVal_getLong(JVal* o, JErr* e)
    {
       if(o->type == JVType_Long)
          return o->v.l;
-#ifndef NO_DOUBLE
       if(o->type == JVType_Double)
          return (S64)o->v.f;
-#endif
       if(o->type == JVType_Int)
          return (S64)o->v.d;
       else if(o->type == JVType_Boolean)
@@ -389,7 +400,6 @@ JVal_getLong(JVal* o, JErr* e)
    return 0;
 }
 
-#ifndef NO_DOUBLE
 double
 JVal_getDouble(JVal* o, JErr* e)
 {
@@ -411,7 +421,6 @@ JVal_getDouble(JVal* o, JErr* e)
       JErr_setTooFewParams(e);
    return 0;
 }
-#endif
 
 BaBool
 JVal_getBoolean(JVal* o, JErr* e)
@@ -456,6 +465,7 @@ JVal_manageString(JVal* o, JErr* e)
       {
          char* ptr = (char*)o->v.s;
          o->v.s=0;
+         o->stringLen=0;
          return ptr;
       }
       JErr_setTypeErr(e, JVType_String, o->type);
@@ -478,6 +488,7 @@ JVal_manageName(JVal* o)
    {
       char* ptr = o->memberName;
       o->memberName=0;
+      o->memberNameLen=0;
       return ptr;
    }
    return 0;
@@ -575,17 +586,15 @@ JVal_setX(JVal* o, JErr* e, JVType t, void* v)
     return;
   }
   o->type = t;
+  o->stringLen=0;
   switch(t)
   {
          case JVType_String:
             o->v.s=(U8*)v;
+            o->stringLen=v ? strlen((char*)v) : 0;
             break;
          case JVType_Double:
-#ifdef NO_DOUBLE
-            o->v.l=*((S64*)v);
-#else
             o->v.f=*((double*)v);
-#endif
             break;
          case JVType_Int:
             o->v.d=*((S32*)v);
@@ -654,6 +663,8 @@ JVal_addMember(JVal* o, JErr* e, const char* memberName,
          {
             child->memberName =
                dAlloc ? baStrdup2(dAlloc, memberName) : (char*)memberName;
+            if(child->memberName)
+               child->memberNameLen=strlen(memberName);
          }
          if(child->memberName)
             return JVal_addChild(o, child);
@@ -712,6 +723,9 @@ JParserValFact_expandStack(JParserValFact* o)
       AllocatorIntf_malloc(o->dAlloc, &newSize);
    if(v)
    {
+      /* Cleanup may run before the first value allocation succeeds. */
+      memset(v + o->vStackSize, 0,
+             newSize - o->vStackSize * sizeof(void*));
       o->vStack = v;
       o->vStackSize=(int)(newSize/sizeof(void*));
       return 0;
@@ -834,13 +848,11 @@ JValFact_mkVal(JValFact* o, JVType t, const void* uv)
             v->v.s=(U8*)baStrdup2(o->dAlloc, (const char*)uv);
             if(!v->v.s)
                t = JVType_InvalidType;
+            else
+               v->stringLen=strlen((const char*)uv);
             break;
          case JVType_Double:
-#ifdef NO_DOUBLE
-            v->v.l=*((S64*)uv);
-#else
             v->v.f=*((double*)uv);
-#endif
             break;
          case JVType_Int:
             v->v.d=*((S32*)uv);

@@ -112,7 +112,7 @@ public:
 void* JPValFactAllocator::malloc(AllocatorIntf* super, size_t* size)
 {
    JPValFactAllocator* o = (JPValFactAllocator*)super;
-   if(*size + o->cursor < o->bufsize)
+   if(*size <= o->bufsize - o->cursor)
    {
       void* buf = o->buf+o->cursor;
       o->cursor += *size;
@@ -230,14 +230,6 @@ printJVal(JVal* v, int recCntr)
    }
 }
 
-/* 64 bit requires more memory for pointers */
-#ifdef __LP64__
-#define XSIZE 2
-#else
-#define XSIZE 1
-#endif
-
-
 // Using lots of stack space since all objects are on the 'main' stack.
 int main()
 {
@@ -245,8 +237,10 @@ int main()
    U8 buf[1024];
    T4 t4 = {{{1,"t4.one"}, {2,"t4.two"}},{{3,"t4.three"}, {4,"t4.four"}}};
 
-   U8 vBuf[380*XSIZE];
-   U8 dBuf[360];
+   // The sample tree has seven objects and eight scalar values.
+   JVal vBuf[15];
+   // The factory stores its initial pointer stack and the strings here.
+   alignas(JVal*) U8 dBuf[32*sizeof(JVal*) + 128];
    JPValFactAllocator vAlloc(vBuf,sizeof(vBuf));
    JPValFactAllocator dAlloc(dBuf,sizeof(dBuf));
    JParserValFact vFact(&vAlloc, &dAlloc);

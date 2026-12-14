@@ -453,12 +453,13 @@ M2MLED_sendDevInfo2Server(M2MLED* o)
 {
    int i, ledLen;
    const LedInfo* ledInfo = getLedInfo(&ledLen);
+   const char* devName = getDevName();
    JEncoder_beginArray(&o->encoder);
    JEncoder_setInt(&o->encoder,'R');
    JEncoder_beginObject(&o->encoder);
    /* Member 1 */
    JEncoder_setName(&o->encoder,"devname");
-   JEncoder_setString(&o->encoder,getDevName());
+   JEncoder_setString(&o->encoder, devName, strlen(devName));
    /* Member 2 */
    JEncoder_setName(&o->encoder,"leds");
    JEncoder_beginArray(&o->encoder);

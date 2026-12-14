@@ -6,32 +6,31 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Application Server
+ *                 Barracuda Application Server
  ****************************************************************************
- *            PROGRAM MODULE
+ *   PROGRAM MODULE
  *
- *   $Id: JParser.c 4914 2021-12-01 18:24:30Z wini $
+ *   $Id: JParser.c 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2006 - 2021
+ *   COPYRIGHT:  Real Time Logic LLC, 2006 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
  */
 
 /*
@@ -175,6 +174,7 @@ static void
 JLexer_setString(JLexer* o, JParserVal* v)
 {
    v->v.s = (char*)o->asmB->buf;
+   v->stringLen = o->asmB->index;
    v->t = JParserT_String;
 }
 
@@ -186,25 +186,13 @@ JLexer_setNumber(JLexer* o, JParserVal* v)
    baAssert(asmB->buf);
    if(o->isDouble)
    {
-#ifdef NO_DOUBLE
-      U8* ptr = asmB->buf;
-      while(ptr && *ptr!='.' && *ptr!='e' && *ptr=='E')
-         ptr++;
-      *ptr=0;
-      asmB->index = ptr - asmB->buf;
-      goto L_int;
-#else
       v->v.f=atof((char*)asmB->buf);
       v->t=JParserT_Double;
       if(o->sn)
          v->v.f = -v->v.f;
-#endif
    }
    else
    {
-#ifdef NO_DOUBLE
-     L_int:
-#endif
       v->t = JParserT_Int;
       if(asmB->index > 9)
       {
@@ -282,6 +270,36 @@ JLexer_hasMoreData(JLexer* o)
 }
 
 
+static int
+JLexer_putUtf8(JLexer* o, U32 unicode)
+{
+   JDBuf* asmB=o->asmB;
+   if(JDBuf_expandIfNeeded(asmB,4))
+      return -1;
+   if(unicode < 0x80)
+      asmB->buf[asmB->index++]=(U8)unicode;
+   else if(unicode < 0x800)
+   {
+      asmB->buf[asmB->index++]=(U8)(0xc0|(unicode >> 6));
+      asmB->buf[asmB->index++]=(U8)(0x80|(unicode & 0x3f));
+   }
+   else if(unicode < 0x10000)
+   {
+      asmB->buf[asmB->index++]=(U8)(0xe0|(unicode >> 12));
+      asmB->buf[asmB->index++]=(U8)(0x80|((unicode >> 6)&0x3f));
+      asmB->buf[asmB->index++]=(U8)(0x80|(unicode & 0x3f));
+   }
+   else
+   {
+      asmB->buf[asmB->index++]=(U8)(0xf0|(unicode >> 18));
+      asmB->buf[asmB->index++]=(U8)(0x80|((unicode >> 12)&0x3f));
+      asmB->buf[asmB->index++]=(U8)(0x80|((unicode >> 6)&0x3f));
+      asmB->buf[asmB->index++]=(U8)(0x80|(unicode & 0x3f));
+   }
+   return 0;
+}
+
+
 static JLexerT
 JLexer_nextToken(JLexer* o)
 {
@@ -341,22 +359,55 @@ JLexer_nextToken(JLexer* o)
 
          case JLexerSt_String:
             if(JDBuf_expandIfNeeded(o->asmB, 2)) return JLexerT_MemErr;
-            while(*o->tokenPtr != '\\')
+            for(;;)
             {
-               if(*o->tokenPtr == o->sn) /* equal end of string: ' or "  */
+               U8 c=*o->tokenPtr;
+               if(c == '\\')
+               {
+                  o->tokenPtr++;
+                  o->state = JLexerSt_StringEscape;
+                  break;
+               }
+               if(c == o->sn) /* equal end of string: ' or "  */
                {
                   asmB->buf[asmB->index]=0;
                   o->tokenPtr++;
                   o->state = JLexerSt_GetNextToken;
                   return JLexerT_String;
                }
-               asmB->buf[asmB->index++] = *o->tokenPtr++;
+               if(c < 0x20)
+                  return JLexerT_ParseErr;
+               if(c >= 0x80)
+               {
+                  if(c >= 0xc2 && c <= 0xdf)
+                  {
+                     o->unicode=c&0x1f;
+                     o->utf8Len=2;
+                  }
+                  else if(c >= 0xe0 && c <= 0xef)
+                  {
+                     o->unicode=c&0x0f;
+                     o->utf8Len=3;
+                  }
+                  else if(c >= 0xf0 && c <= 0xf4)
+                  {
+                     o->unicode=c&0x07;
+                     o->utf8Len=4;
+                  }
+                  else
+                     return JLexerT_ParseErr;
+                  o->unicodeShift=(S16)(o->utf8Len-1);
+                  asmB->buf[asmB->index++]=c;
+                  o->tokenPtr++;
+                  o->state=JLexerSt_StringUtf8;
+                  break;
+               }
+               asmB->buf[asmB->index++] = c;
+               o->tokenPtr++;
                if(JDBuf_expandIfNeeded(o->asmB, 1)) return JLexerT_MemErr;
                if(o->tokenPtr == o->bufEnd)
                   return JLexerT_NeedMoreData;
             }
-            o->tokenPtr++;
-            o->state = JLexerSt_StringEscape;
             break;
 
          case JLexerSt_StringEscape:
@@ -370,7 +421,6 @@ JLexer_nextToken(JLexer* o)
                case 'n':
                case 'r':
                case 't':
-               case 'v':
                   switch(*o->tokenPtr)
                   {
                      case '"':  asmB->buf[asmB->index]='"';  break;
@@ -381,7 +431,6 @@ JLexer_nextToken(JLexer* o)
                      case 'n':  asmB->buf[asmB->index]='\n'; break;
                      case 'r':  asmB->buf[asmB->index]='\r'; break;
                      case 't':  asmB->buf[asmB->index]='\t'; break;
-                     case 'v':  asmB->buf[asmB->index]='\v'; break;
                   }
                   asmB->index++;
                   o->tokenPtr++;
@@ -416,29 +465,66 @@ JLexer_nextToken(JLexer* o)
             o->tokenPtr++;
             baAssert(o->unicodeShift >= 0);
             if( ! o->unicodeShift )
-            {  /* Convert unicode to UTF8. */
-               if(JDBuf_expandIfNeeded(o->asmB, 4)) return JLexerT_MemErr;
-               if (o->unicode < 0x80)
+            {
+               if(o->surrogate)
                {
-                  asmB->buf[asmB->index++] = (U8)o->unicode;
+                  if(o->unicode < 0xdc00 || o->unicode > 0xdfff)
+                     return JLexerT_ParseErr;
+                  o->unicode=0x10000+
+                     (((U32)o->surrogate-0xd800)<<10)+
+                     (o->unicode-0xdc00);
+                  o->surrogate=0;
                }
-               else if (o->unicode < 0x800)
+               else if(o->unicode >= 0xd800 && o->unicode <= 0xdbff)
                {
-                  asmB->buf[asmB->index++]=(U8)(0xc0|(o->unicode >> 6));
-                  asmB->buf[asmB->index++]=(U8)(0x80|(o->unicode & 0x3f));
+                  o->surrogate=(U16)o->unicode;
+                  o->state=JLexerSt_StringSurrogateEscape;
+                  break;
                }
-               else
-               {
-                  asmB->buf[asmB->index++]=
-                     (U8)(0xe0 | (o->unicode >> 12));
-                  asmB->buf[asmB->index++]=
-                     (U8)(0x80 | ((o->unicode>>6)&0x3f));
-                  asmB->buf[asmB->index++]=
-                     (U8)(0x80 | (o->unicode & 0x3f));
-               }
+               else if(o->unicode >= 0xdc00 && o->unicode <= 0xdfff)
+                  return JLexerT_ParseErr;
+               if(JLexer_putUtf8(o,o->unicode))
+                  return JLexerT_MemErr;
                o->state = JLexerSt_String;
             }
-            o->unicodeShift -= 4;
+            else
+               o->unicodeShift -= 4;
+            break;
+         }
+
+         case JLexerSt_StringSurrogateEscape:
+            if(*o->tokenPtr++ != '\\')
+               return JLexerT_ParseErr;
+            o->state=JLexerSt_StringSurrogateU;
+            break;
+
+         case JLexerSt_StringSurrogateU:
+            if(*o->tokenPtr++ != 'u')
+               return JLexerT_ParseErr;
+            o->unicode=0;
+            o->unicodeShift=12;
+            o->state=JLexerSt_StringUnicode;
+            break;
+
+         case JLexerSt_StringUtf8:
+         {
+            U32 minUnicode;
+            U8 c=*o->tokenPtr;
+            if((c&0xc0) != 0x80)
+               return JLexerT_ParseErr;
+            if(JDBuf_expandIfNeeded(o->asmB,1))
+               return JLexerT_MemErr;
+            asmB->buf[asmB->index++]=c;
+            o->tokenPtr++;
+            o->unicode=(o->unicode<<6)|(c&0x3f);
+            if(--o->unicodeShift)
+               break;
+            minUnicode=o->utf8Len == 2 ? 0x80 :
+               (o->utf8Len == 3 ? 0x800 : 0x10000);
+            if(o->unicode < minUnicode || o->unicode > 0x10ffff ||
+               (o->unicode >= 0xd800 && o->unicode <= 0xdfff))
+               return JLexerT_ParseErr;
+            o->state=JLexerSt_String;
             break;
          }
 
@@ -517,6 +603,8 @@ JLexer_nextToken(JLexer* o)
                   if(JDBuf_expandIfNeeded(o->asmB, 2))
                      return JLexerT_MemErr;
                   o->sn = *o->tokenPtr++;
+                  o->surrogate=0;
+                  o->utf8Len=0;
                   o->state = JLexerSt_String;
                   break;
 
@@ -583,6 +671,9 @@ JParser_service(JParser* o)
    if(retVal)
       JParser_setStatus(o, JParsStat_IntfErr, -1);
    o->val.memberName[0]=0;
+   o->val.memberNameLen=0;
+   o->val.memberNameSet=FALSE;
+   o->val.stringLen=0;
    return retVal;
 }
 
@@ -670,6 +761,8 @@ JParser_parse(JParser* o, const U8* buf, U32 size)
                goto L_value;
 
          case JParserSt_MemberName:
+            o->val.memberNameLen=o->mnameB.index;
+            o->val.memberNameSet=lexerT == JLexerT_String;
             JDBuf_reset(&o->mnameB);
             o->lexer.asmB = &o->asmB;
             if(lexerT == JLexerT_EndObject)

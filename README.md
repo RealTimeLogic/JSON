@@ -27,9 +27,9 @@ A detailed explanation on the three different modes can be found in the [referen
 Decide if you want to use the more complex JDecoder with static allocation or the easier to use JSON Parser Value Factory (JParserValFact) with dynamic allocation or static allocation. See the documentation for details regarding these two classes.
 
 * If using JParserValFact, include all C files in the build, except JDecoder.c
-* If using JDecoder, include all C files in the build, except JVal.c and define the macro NO_JVAL_DEPENDENCY when compiling the code. See the comment at the top of the source file JEncoder.c for details.
+* For a decoder-only build, omit `JVal.c` and define `NO_JVAL_DEPENDENCY` when compiling the library and its callers. [TargConfig.h](inc/TargConfig.h) uses this macro to set `BA_ENABLE_JENCODER_JVAL` to zero.
 
-The included example Makefile, which is configured for GCC, builds 3 libraries. See the Makefile for details.
+Run `make` with GCC and G++ to build all three libraries and the `test1`, `staticalloc` and `m2mled` examples. On Windows, build [examples.sln](VcMake/examples.sln).
 
 NOTE: The C files in the src directory MUST be compiled by a C compiler and not by a C++ compiler. Files ending with .c must be compiled by a C compiler and files ending with .cpp must be compiled by a C++ compiler.
 

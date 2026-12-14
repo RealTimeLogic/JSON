@@ -6,32 +6,31 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Application Server
+ *                 Barracuda Application Server
  ****************************************************************************
- *            PROGRAM MODULE
+ *   PROGRAM MODULE
  *
- *   $Id: JEncoder.c 5050 2022-01-24 23:28:23Z wini $
+ *   $Id: JEncoder.c 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2006 - 2022
+ *   COPYRIGHT:  Real Time Logic LLC, 2006 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
  */
 
 
@@ -41,7 +40,7 @@
 
 Remove the dependency on the source file JVal.c by defining:
 
-#define NO_JVAL_DEPENDENCY
+#define BA_ENABLE_JENCODER_JVAL 0
 
 The above construction, which is designed for resource limited
 devices, enables the use of the JEncoder without requiring JVal.c
@@ -61,6 +60,7 @@ for function JEncoder_set/JEncoder_vSetJV
 
 #include <JEncoder.h>
 #include <ctype.h>
+#include <string.h>
 
 
 
@@ -82,6 +82,9 @@ JEncoder_setIoErr(JEncoder* o)
    JErr_setError(o->err, JErrT_IOErr, "Cannot write");
    return -1;
 }
+
+static int JEncoder_setNameLen(
+   JEncoder* o, const char* name, size_t len);
 
 static int
 JEncoder_setCommaSep(JEncoder* o)
@@ -187,7 +190,6 @@ JEncoder_setLong(JEncoder* o, S64 val)
 }
 
 
-#ifndef NO_DOUBLE
 int
 JEncoder_setDouble(JEncoder* o, double val)
 {
@@ -199,17 +201,16 @@ JEncoder_setDouble(JEncoder* o, double val)
    }
    return -1;
 }
-#endif
 
 
 int
-JEncoder_setString(JEncoder* o, const char* val)
+JEncoder_setString(JEncoder* o, const char* val, size_t len)
 {
    if(JEncoder_beginValue(o, FALSE))
    {
       if(val)
       {
-         if(BufPrint_jsonString(o->out,val)<0)
+         if(BufPrint_jsonString(o->out,val,len)<0)
             return JEncoder_setIoErr(o);
       }
       else
@@ -291,7 +292,7 @@ JEncoder_setNull(JEncoder* o)
 }
 
 
-#ifdef NO_JVAL_DEPENDENCY
+#if !BA_ENABLE_JENCODER_JVAL
 #define JEncoder_setJV(o,val,x)                                         \
    JErr_setError(o->err, JErrT_FmtValErr, "Feature 'J' Disabled");return -1
 #else
@@ -302,7 +303,8 @@ JEncoder_setJV(JEncoder* o, JVal* val, BaBool iterateNext)
    {
       if( JVal_isObjectMember(val) && ! o->objectMember )
       {
-         JEncoder_setName(o, JVal_getName(val));
+         JEncoder_setNameLen(
+            o,JVal_getName(val),JVal_getNameLen(val));
       }
       switch(JVal_getType(val))
       {
@@ -315,11 +317,7 @@ JEncoder_setJV(JEncoder* o, JVal* val, BaBool iterateNext)
             break;
 
          case JVType_Double:
-#ifdef NO_DOUBLE
-            baAssert(0);
-#else
             JEncoder_setDouble(o, JVal_getDouble(val, o->err));
-#endif
             break;
 
          case JVType_Int:
@@ -331,8 +329,12 @@ JEncoder_setJV(JEncoder* o, JVal* val, BaBool iterateNext)
             break;
 
          case JVType_String:
-            JEncoder_setString(o, JVal_getString(val, o->err));
+         {
+            const char* s = JVal_getString(val, o->err);
+            JEncoder_setString(
+               o,s,s ? JVal_getStringLen(val) : 0);
             break;
+         }
 
          case JVType_Object:
             JEncoder_beginObject(o);
@@ -355,16 +357,24 @@ JEncoder_setJV(JEncoder* o, JVal* val, BaBool iterateNext)
 }
 #endif
 
-int
-JEncoder_setName(JEncoder* o, const char* name)
+static int
+JEncoder_setNameLen(JEncoder* o, const char* name, size_t len)
 {
    if(JEncoder_beginValue(o, TRUE))
    {
-      if(BufPrint_printf(o->out, "\"%s\":", name)<0)
+      if(BufPrint_jsonString(o->out,name,len)<0 ||
+         BufPrint_putc(o->out, ':')<0)
          return JEncoder_setIoErr(o);
       return 0;
    }
    return -1;
+}
+
+
+int
+JEncoder_setName(JEncoder* o, const char* name)
+{
+   return JEncoder_setNameLen(o,name,strlen(name));
 }
 
 
@@ -485,8 +495,11 @@ JEncoder_setArray(JEncoder* o, const char flag, void* array, int len)
             JEncoder_setDouble(o, ((double*)array)[i]);
             break;
          case 's':
-            JEncoder_setString(o, ((const char**)array)[i]);
+         {
+            const char* s = ((const char**)array)[i];
+            JEncoder_setString(o, s, s ? strlen(s) : 0);
             break;
+         }
          case 'J':
             JEncoder_setJV(o, ((JVal**)array)[i], FALSE);
             break;
@@ -542,8 +555,11 @@ JEncoder_vSetJV(JEncoder* o, const char** fmt, va_list* argList)
             JEncoder_setDouble(o, va_arg(*argList, double));
             break;
          case 's':
-            JEncoder_setString(o, va_arg(*argList, char*));
+         {
+            const char* s = va_arg(*argList, char*);
+            JEncoder_setString(o, s, s ? strlen(s) : 0);
             break;
+         }
          case 'n':
             JEncoder_setNull(o);
             break;

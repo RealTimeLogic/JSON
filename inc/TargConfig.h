@@ -6,9 +6,35 @@
 #ifndef _TargConfig_h
 #define _TargConfig_h
 
-/* Define one of B_LITTLE_ENDIAN or B_BIG_ENDIAN */
-#if !defined(B_LITTLE_ENDIAN) && !defined(B_BIG_ENDIAN)
-#define B_LITTLE_ENDIAN
+/* Keep the standalone build compatible with the older target flags. */
+#ifndef BA_BYTE_ORDER_LITTLE_ENDIAN
+#define BA_BYTE_ORDER_LITTLE_ENDIAN 1234
+#endif
+#ifndef BA_BYTE_ORDER_BIG_ENDIAN
+#define BA_BYTE_ORDER_BIG_ENDIAN 4321
+#endif
+#if defined(B_LITTLE_ENDIAN) && defined(B_BIG_ENDIAN)
+#error Select only one byte order
+#endif
+#ifndef BA_BYTE_ORDER
+#if defined(B_BIG_ENDIAN)
+#define BA_BYTE_ORDER BA_BYTE_ORDER_BIG_ENDIAN
+#elif defined(B_LITTLE_ENDIAN)
+#define BA_BYTE_ORDER BA_BYTE_ORDER_LITTLE_ENDIAN
+#elif defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#define BA_BYTE_ORDER BA_BYTE_ORDER_BIG_ENDIAN
+#else
+#define BA_BYTE_ORDER BA_BYTE_ORDER_LITTLE_ENDIAN
+#endif
+#endif
+
+/* The small decoder library omits JVal.c. */
+#ifndef BA_ENABLE_JENCODER_JVAL
+#ifdef NO_JVAL_DEPENDENCY
+#define BA_ENABLE_JENCODER_JVAL 0
+#else
+#define BA_ENABLE_JENCODER_JVAL 1
+#endif
 #endif
 
 #ifndef TRUE
