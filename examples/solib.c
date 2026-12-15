@@ -56,7 +56,12 @@ static int readtmo(SOCKET sock, U32 tmo)
    tv.tv_usec = (tmo % 1000) * 1000;
    FD_ZERO(&recSet);
    FD_SET(sock, &recSet);
+#ifdef _WIN32
+   /* Winsock ignores the descriptor count. */
+   return select(0, &recSet, 0, 0, &tv) > 0 ? 0 : -1;
+#else
    return select(sock+1, &recSet, 0, 0, &tv) > 0 ? 0 : -1;
+#endif
 }
 
 
@@ -64,17 +69,17 @@ int so_connect(SOCKET* sock, const char* address, U16 port)
 {
    struct sockaddr_in addr;
    struct hostent* hostInfo = gethostbyname(address);
-   *sock=-1;
-  if(!hostInfo)
+   *sock = INVALID_SOCKET;
+   if(!hostInfo)
       return -2;
 
    addr.sin_family = AF_INET;
    addr.sin_port = htons(port);
    addr.sin_addr.s_addr = ((struct in_addr *)hostInfo->h_addr)->s_addr;
-   if ((*sock = socket(AF_INET, SOCK_STREAM, 0)) < 0)
+   if((*sock = socket(AF_INET, SOCK_STREAM, 0)) == INVALID_SOCKET)
       return -1;
 
-   if(connect(*sock, (struct sockaddr*)&addr, sizeof(addr)) != INVALID_SOCKET)
+   if(connect(*sock, (struct sockaddr*)&addr, sizeof(addr)) == 0)
       return 0;
 
    so_close(sock);
@@ -97,11 +102,11 @@ int so_accept(SOCKET* listenSock, U32 timeout, SOCKET* outSock)
 {
    if(timeout != INFINITE_TMO)
    {
-      *outSock = -1;
+      *outSock = INVALID_SOCKET;
       if(readtmo(*listenSock,timeout))
          return 0;
    }
-   if( (*outSock=accept(*listenSock, 0, 0)) < 0 )
+   if((*outSock = accept(*listenSock, 0, 0)) == INVALID_SOCKET)
       return -1;
    return 1;
 }
@@ -110,13 +115,13 @@ int so_accept(SOCKET* listenSock, U32 timeout, SOCKET* outSock)
 void so_close(SOCKET* sock)
 {
    closesocket(*sock);
-   *sock=-1;
+   *sock = INVALID_SOCKET;
 }
 
 
 int so_sockValid(SOCKET* sock)
 {
-   return *sock > 0 ? 1 : 0;
+   return *sock != INVALID_SOCKET;
 }
 
 

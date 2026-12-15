@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: JEncoder.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: JEncoder.h 7187 2026-12-14 19:56:47Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2006-2026
  *

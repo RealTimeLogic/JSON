@@ -94,11 +94,9 @@ typedef struct {
  */
 #define INFINITE_TMO (~((U32)0))
 
-#ifndef NO_BSD_SOCK
-/** The SOCKET object/handle is an 'int' when using a BSD compatible
-    TCP/IP stack. Non BSD compatible TCP IP stacks must set the macro
-    NO_BSD_SOCK and define the SOCKET object. See the header file
-    solib.h for details.
+#if !defined(NO_BSD_SOCK) && !defined(_WIN32)
+/** Winsock supplies SOCKET. Other BSD ports use int.
+    Non-BSD ports must define NO_BSD_SOCK and supply their own SOCKET type.
 */
 #define SOCKET int
 #endif
